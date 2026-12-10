@@ -1,5 +1,15 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import "./App.css";
+
+const maxGrade = 10;
+const maxAbsences = Number.MAX_SAFE_INTEGER;
+const gradeError = "Qiymətlər 0 ilə 10 arasında tam ədəd olmalıdır!";
+const absenceError = "Qayıb sayı 0 və ya müsbət tam ədəd olmalıdır!";
+
+function isAllowedInteger(value, max) {
+  const number = Number(value);
+  return /^\d+$/.test(value) && Number.isSafeInteger(number) && number <= max;
+}
 
 function App() {
   const [collCount, setCollCount] = useState(2);
@@ -13,6 +23,29 @@ function App() {
 
   const [result, setResult] = useState(null);
   const [error, setError] = useState("");
+  const [missingFieldsToast, setMissingFieldsToast] = useState(0);
+
+  useEffect(() => {
+    if (missingFieldsToast === 0) return;
+
+    const timeout = window.setTimeout(() => setMissingFieldsToast(0), 4000);
+    return () => window.clearTimeout(timeout);
+  }, [missingFieldsToast]);
+
+  function updateNumericInput(event, previous, update, max = maxGrade) {
+    const input = event.currentTarget;
+    const value = input.value;
+    setResult(null);
+
+    if (input.validity.badInput || (value !== "" && !isAllowedInteger(value, max))) {
+      input.value = previous;
+      setError(max === maxGrade ? gradeError : absenceError);
+      return;
+    }
+
+    update(value);
+    setError("");
+  }
 
   // Kollokvium sayını dəyişmək
   function changeCollCount(count) {
@@ -26,7 +59,6 @@ function App() {
     const updated = [...collGrades];
     updated[index] = value;
     setCollGrades(updated);
-    setResult(null);
   }
 
   // Seminar qiymətini dəyişmək
@@ -34,7 +66,6 @@ function App() {
     const updated = [...seminarGrades];
     updated[index] = value;
     setSeminarGrades(updated);
-    setResult(null);
   }
 
   // Yeni seminar qiyməti əlavə etmək
@@ -82,31 +113,24 @@ function App() {
       workGrade === "" ||
       absences === ""
     ) {
-      setError("Zəhmət olmasa bütün xanaları doldurun!");
+      setMissingFieldsToast((current) => current + 1);
       return;
     }
 
+    setMissingFieldsToast(0);
     const allGrades = [...collGrades, ...seminarGrades, workGrade];
 
-    if (
-      allGrades.some(
-        (grade) =>
-          !Number.isFinite(Number(grade)) ||
-          Number(grade) < 0 ||
-          Number(grade) > 10,
-      )
-    ) {
-      setError("Qiymətlər 0 ilə 10 arasında olmalıdır!");
+    if (allGrades.some((grade) => !isAllowedInteger(grade, maxGrade))) {
+      setError(gradeError);
+      return;
+    }
+
+    if (!isAllowedInteger(absences, maxAbsences)) {
+      setError(absenceError);
       return;
     }
 
     const absent = Number(absences);
-
-    if (!Number.isInteger(absent) || absent < 0) {
-      setError("Qayıb sayı 0 və ya müsbət tam ədəd olmalıdır!");
-      return;
-    }
-
     const collAverage =
       collGrades.reduce((sum, grade) => sum + Number(grade), 0) /
       collGrades.length;
@@ -133,25 +157,27 @@ function App() {
 
   return (
     <div className="app">
+      <a className="skip-link" href="#calculator">Hesablayıcıya keç</a>
       <header className="header">
-        <div className="cap">🎓</div>
+        <div className="cap" aria-hidden="true">🎓</div>
         <h1>BDU Semestr Hesablayıcı</h1>
         <p>Semestr balınızı asanlıqla hesablayın</p>
       </header>
 
-      <main>
+      <main id="calculator" tabIndex={-1}>
         {/* Kollokvium və seminar */}
         <section className="card">
           <h2> Kollokvium və Seminar</h2>
           <p>Hər qiymət 10 bal üzərindən qiymətləndirilir.</p>
 
-          <h3>Kollokvium sayı</h3>
+          <h3 id="coll-count">Kollokvium sayı</h3>
 
-          <div className="options">
+          <div className="options" role="group" aria-labelledby="coll-count">
             {[1, 2, 3].map((count) => (
               <button
                 key={count}
                 className={collCount === count ? "active" : ""}
+                aria-pressed={collCount === count}
                 onClick={() => changeCollCount(count)}
               >
                 {count}
@@ -162,15 +188,19 @@ function App() {
           <div className="inputs">
             {collGrades.map((grade, index) => (
               <div key={index}>
-                <label>{index + 1}-ci kollokvium</label>
+                <label htmlFor={`coll-grade-${index}`}>{index + 1}-ci kollokvium</label>
                 <input
+                  id={`coll-grade-${index}`}
                   type="number"
+                  inputMode="numeric"
                   min="0"
-                  max="10"
+                  max={maxGrade}
                   step="1"
                   placeholder="10 baldan..."
                   value={grade}
-                  onChange={(e) => changeCollGrade(index, e.target.value)}
+                  onChange={(event) =>
+                    updateNumericInput(event, grade, (value) => changeCollGrade(index, value))
+                  }
                 />
               </div>
             ))}
@@ -180,20 +210,28 @@ function App() {
 
           {seminarGrades.map((grade, index) => (
             <div className="grade-row" key={index}>
-              <label>{index + 1}-ci qiymət</label>
+              <label htmlFor={`seminar-grade-${index}`}>{index + 1}-ci qiymət</label>
 
               <input
+                id={`seminar-grade-${index}`}
                 type="number"
+                inputMode="numeric"
                 min="0"
-                max="10"
+                max={maxGrade}
                 step="1"
                 placeholder="10 baldan..."
                 value={grade}
-                onChange={(e) => changeSeminarGrade(index, e.target.value)}
+                onChange={(event) =>
+                  updateNumericInput(event, grade, (value) => changeSeminarGrade(index, value))
+                }
               />
 
               {seminarGrades.length > 1 && (
-                <button className="remove" onClick={() => removeSeminar(index)}>
+                <button
+                  className="remove"
+                  aria-label={`${index + 1}-ci seminar qiymətini sil`}
+                  onClick={() => removeSeminar(index)}
+                >
                   ×
                 </button>
               )}
@@ -207,32 +245,33 @@ function App() {
 
         {/* Sərbəst iş */}
         <section className="card">
-          <h2> Sərbəst iş balı</h2>
-          <p>Maksimum 10 bal</p>
+          <h2 id="work-grade-label"> Sərbəst iş balı</h2>
+          <p id="work-grade-hint">Maksimum 10 bal</p>
 
           <input
+            aria-labelledby="work-grade-label"
+            aria-describedby="work-grade-hint"
             type="number"
+            inputMode="numeric"
             min="0"
-            max="10"
+            max={maxGrade}
             step="1"
             placeholder="0 - 10"
             value={workGrade}
-            onChange={(e) => {
-              setWorkGrade(e.target.value);
-              setResult(null);
-            }}
+            onChange={(event) => updateNumericInput(event, workGrade, setWorkGrade)}
           />
         </section>
 
         {/* Fənnin saatı */}
         <section className="card">
-          <h2> Fənnin saatı</h2>
+          <h2 id="subject-hours"> Fənnin saatı</h2>
 
-          <div className="options">
+          <div className="options" role="group" aria-labelledby="subject-hours">
             {[30, 45, 60, 75, 90, 105].map((hour) => (
               <button
                 key={hour}
                 className={hours === hour ? "active" : ""}
+                aria-pressed={hours === hour}
                 onClick={() => {
                   setHours(hour);
                   setResult(null);
@@ -246,18 +285,20 @@ function App() {
 
         {/* Qayıb */}
         <section className="card">
-          <h2> Qayıb sayı</h2>
+          <h2 id="absences-label"> Qayıb sayı</h2>
 
           <input
+            aria-labelledby="absences-label"
             type="number"
+            inputMode="numeric"
             min="0"
+            max={maxAbsences}
             step="1"
             placeholder="Qayıb sayını daxil edin"
             value={absences}
-            onChange={(e) => {
-              setAbsences(e.target.value);
-              setResult(null);
-            }}
+            onChange={(event) =>
+              updateNumericInput(event, absences, setAbsences, maxAbsences)
+            }
           />
         </section>
 
@@ -265,19 +306,81 @@ function App() {
           Hesabla
         </button>
 
-        {error && <p className="error">{error}</p>}
+        {error && <p className="error" role="alert">{error}</p>}
 
-        {result !== null && (
-          <section className="result">
-            <div>🏆</div>
-            <h2>Semestr balınız:</h2>
-            <strong>{result} / 50</strong>
-          </section>
-        )}
+        <div role="status">
+          {result !== null && (
+            <section className="result">
+              <div aria-hidden="true">🏆</div>
+              <h2>Semestr balınız:</h2>
+              <strong>{result} / 50</strong>
+            </section>
+          )}
+        </div>
+
+        <section className="card faq" aria-labelledby="faq-title">
+          <h2 id="faq-title">Tez-tez verilən suallar</h2>
+
+          <details>
+            <summary>Davamiyyət balı necə hesablanır?</summary>
+            <p>
+              Davamiyyət balı fənnin ümumi saatına və qayıb sayına görə müəyyən
+              olunur. Kalkulyator 30, 45, 60, 75, 90 və 105 saatlıq fənlər üçün
+              ayrı qayıb hədləri tətbiq edir.
+            </p>
+            <p>
+              Məsələn, <strong>60 saatlıq fəndə</strong> 0–1 qayıb 10 bal, 2–3 qayıb
+              9 bal, 4–7 qayıb isə 8 bal verir. 8 və daha çox qayıb olduqda
+              kalkulyator imtahana buraxılmama xəbərdarlığı göstərir.
+            </p>
+          </details>
+
+          <details>
+            <summary>BDU-da semestr balı necə hesablanır?</summary>
+            <p>
+              Bu kalkulyator Bakı Dövlət Universiteti (BDU) üzrə semestr balını
+              aşağıdakı düsturla hesablayır.
+            </p>
+            <p>
+              <strong>
+                (Seminar ortalaması × 0,4 + kollokvium ortalaması × 0,6) × 3
+                + davamiyyət balı + sərbəst iş balı (0–10)
+              </strong>
+            </p>
+            <p>
+              Kollokvium və seminar birlikdə maksimum 30 bal, davamiyyət və
+              sərbəst iş isə hər biri maksimum 10 bal verir. Yekun semestr
+              balı maksimum <strong>50 baldır.</strong>
+            </p>
+          </details>
+
+          <details>
+            <summary>Bal hesablaması dəqiqdirmi?</summary>
+            <p>
+              Nəticə daxil etdiyiniz qiymətlər və hesablayıcıda tətbiq olunan
+              davamiyyət qaydaları əsasında hesablanır. Bal vergüldən sonra iki
+              rəqəm dəqiqliyi ilə göstərilir. Rəsmi balınızı universitetin
+              sistemindən yoxlaya bilərsiniz.
+            </p>
+          </details>
+
+          <details>
+            <summary>Mobil cihazlarda işləyirmi?</summary>
+            <p>
+              Bəli. Hesablayıcı telefon və planşet ekranlarına uyğunlaşır.
+              Qiymətləri daxil edib nəticəni mobil brauzerdə görə bilərsiniz.
+            </p>
+          </details>
+        </section>
       </main>
       <footer className="footer">
         By <span>XTeam</span>
       </footer>
+      {missingFieldsToast > 0 && (
+        <p key={missingFieldsToast} className="toast" role="alert">
+          Zəhmət olmasa bütün xanaları doldurun!
+        </p>
+      )}
     </div>
   );
 }
